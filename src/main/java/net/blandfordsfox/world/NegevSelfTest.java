@@ -630,9 +630,14 @@ public final class NegevSelfTest {
     }
 
     // ------------------------------------------------------------------ speed
-    /** Waits for a world-generation step, running the server's queued tasks meanwhile (a step may need them). */
+    /**
+     * Waits for a world-generation step. Shaping looks up the chunk's structures, which the chunk
+     * system can only hand over on this (the main) thread, so its queued tasks are run meanwhile.
+     */
     private static <T> T await(ServerLevel level, java.util.concurrent.CompletableFuture<T> f) {
-        level.getServer().managedBlock(f::isDone);
+        while (!f.isDone()) {
+            if (!level.getChunkSource().pollTask() && !f.isDone()) java.util.concurrent.locks.LockSupport.parkNanos(50_000);
+        }
         return f.join();
     }
 

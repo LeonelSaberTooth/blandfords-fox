@@ -36,7 +36,7 @@ public class Caracal extends Ocelot implements GeoEntity {
     public static final TagKey<Block> SPAWNABLE_ON =
             TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(BlandfordsFoxMod.MOD_ID, "caracal_spawnable_on"));
 
-    private final RawAnimation IDLE, WALK, RUN, SNEAK;
+    private final RawAnimation IDLE, WALK, RUN, SNEAK, SNEAK_HOLD;
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
@@ -47,6 +47,7 @@ public class Caracal extends Ocelot implements GeoEntity {
         WALK = RawAnimation.begin().thenLoop(p + "walk");
         RUN = RawAnimation.begin().thenLoop(p + "run");
         SNEAK = RawAnimation.begin().thenLoop(p + "sneak");
+        SNEAK_HOLD = RawAnimation.begin().thenLoop(p + "sneak_hold");
     }
 
     /** The name its animations go by (animation.NAME.walk ...). */
@@ -96,11 +97,8 @@ public class Caracal extends Ocelot implements GeoEntity {
 
     /** Movement in blocks per second for an adult, and animation playback speed, per gait. */
     static final double WALK_SPEED = 0.50;
-    static final float WALK_PLAYBACK = 1.0F;
     static final double RUN_SPEED = 4.70;
-    static final float RUN_PLAYBACK = 1.0F;
     static final double SNEAK_SPEED = 0.37;
-    static final float SNEAK_PLAYBACK = 1.0F;
 
     /** Vanilla AI asks for a speed multiplier; at or above this the caracal runs instead of walks. */
     private static final double RUN_FROM_MULTIPLIER = 1.15;
@@ -147,13 +145,12 @@ public class Caracal extends Ocelot implements GeoEntity {
     }
 
     private PlayState pickAnimation(AnimationState<Caracal> state) {
-        state.setControllerSpeed(1.0F);
         double v = groundSpeed / sizeScale();   // in adult terms
 
         if (isCrouching()) {
-            // creeping up on a player holding fish; holds still when not moving
-            state.setControllerSpeed(v > sneakSpeed() * 0.3 ? SNEAK_PLAYBACK : 0F);
-            return state.setAndContinue(SNEAK);
+            // creeping up on a player holding fish; holds the creeping pose when it stops
+            // (not by pausing the animation: changing GeckoLib's speed mid-loop made limbs jump)
+            return state.setAndContinue(v > sneakSpeed() * 0.3 ? SNEAK : SNEAK_HOLD);
         }
         if (v < walkSpeed() * 0.3) {
             showingRun = false;
@@ -162,7 +159,6 @@ public class Caracal extends Ocelot implements GeoEntity {
         // switch gaits with a little overlap so it doesn't flicker between them
         double mid = (walkSpeed() + runSpeed()) / 2;
         showingRun = showingRun ? v > mid * 0.8 : v > mid * 1.1;
-        state.setControllerSpeed(showingRun ? RUN_PLAYBACK : WALK_PLAYBACK);
         return state.setAndContinue(showingRun ? RUN : WALK);
     }
 

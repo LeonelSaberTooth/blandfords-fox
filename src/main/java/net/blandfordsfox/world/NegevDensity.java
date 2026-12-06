@@ -18,6 +18,9 @@ import net.minecraft.world.level.levelgen.DensityFunction;
 public final class NegevDensity {
     private NegevDensity() {}
 
+    /** For the self-test's timing only: shape terrain exactly as vanilla does, to compare. */
+    public static volatile boolean bypass;
+
     /** Shared fields: vanilla climate inputs and four seeded noises. */
     public record Inputs(DensityFunction temperature, DensityFunction vegetation, DensityFunction continents, DensityFunction erosion,
                          DensityFunction ridges, DensityFunction depth,
@@ -72,10 +75,10 @@ public final class NegevDensity {
 
         @Override
         public double compute(FunctionContext ctx) {
-            NegevShape.Column col = columns().get(ctx.blockX(), ctx.blockZ());
             double vanilla = input.compute(ctx);
-            if (col.hot <= 0 && col.dry <= 0) return vanilla;
-            return NegevShape.coarse(col, ctx.blockY(), vanilla);
+            if (bypass) return vanilla;
+            NegevShape.Column col = columns().fast(ctx.blockX(), ctx.blockZ());
+            return col == null ? vanilla : NegevShape.coarse(col, ctx.blockY(), vanilla);
         }
 
         @Override
@@ -133,9 +136,9 @@ public final class NegevDensity {
         @Override
         public double compute(FunctionContext ctx) {
             double fin = input.compute(ctx);
-            NegevShape.Column col = columns().get(ctx.blockX(), ctx.blockZ());
-            if (col.hot <= 0 && col.dry <= 0) return fin;
-            return NegevShape.detail(col, ctx.blockY(), fin);
+            if (bypass) return fin;
+            NegevShape.Column col = columns().fast(ctx.blockX(), ctx.blockZ());
+            return col == null ? fin : NegevShape.detail(col, ctx.blockY(), fin);
         }
 
         @Override

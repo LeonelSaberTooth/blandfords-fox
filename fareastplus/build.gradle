@@ -1,0 +1,78 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "fareastplus-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+        // Checks the tiger's behaviour in a fresh world with Far East (put in run-selftest/mods by CI), then stops
+        selftest {
+            server()
+            programArgument '--nogui'
+            gameDirectory = project.file('run-selftest')
+            systemProperty 'fareastplus.selftest', 'selftest'
+        }
+        // Photographs the tiger's animations in a real client, then quits
+        clienttest {
+            client()
+            gameDirectory = project.file('run-clienttest')
+            systemProperty 'fareastplus.clienttest', 'true'
+            programArgument '--quickPlaySingleplayer'
+            programArgument 'test'
+        }
+    }
+
+    mods {
+        "${mod_id}" { sourceSet(sourceSets.main) }
+    }
+}
+
+// Compiles against a few stand-in classes with Far East's names (only what we call); they are
+// never packaged or run: the real Far East supplies them in game.
+sourceSets { fareastStubs }
+neoForge.addModdingDependenciesTo(sourceSets.fareastStubs)
+
+dependencies {
+    compileOnly sourceSets.fareastStubs.output
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

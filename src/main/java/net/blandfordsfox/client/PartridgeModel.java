@@ -39,8 +39,7 @@ public class PartridgeModel extends DefaultedEntityGeoModel<Partridge> {
         }
         // the head follows where it is looking (every animation keys the head, so add to it)
         if (head != null) {
-            head.setRotX(head.getRotX() + data.headPitch() * Mth.DEG_TO_RAD);
-            head.setRotY(head.getRotY() + data.netHeadYaw() * Mth.DEG_TO_RAD);
+            HeadLook.apply(head, data);
         }
     }
 

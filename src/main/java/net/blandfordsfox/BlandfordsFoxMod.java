@@ -9,7 +9,6 @@ import net.blandfordsfox.entity.Onager;
 import net.blandfordsfox.entity.Partridge;
 import net.blandfordsfox.world.NegevDensity;
 import net.blandfordsfox.world.NegevFeatures;
-import net.blandfordsfox.world.TaigaFeatures;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
@@ -99,9 +98,7 @@ public final class BlandfordsFoxMod {
         DENSITY_FUNCTIONS.register("negev_detail", () -> NegevDensity.Detail.MAP_CODEC);
         FEATURES.register("negev_paint", () -> new NegevFeatures.Paint(NoneFeatureConfiguration.CODEC));
         FEATURES.register("negev_decorate", () -> new NegevFeatures.Decorate(NoneFeatureConfiguration.CODEC));
-        FEATURES.register("cold_ground", () -> new TaigaFeatures.Ground(NoneFeatureConfiguration.CODEC));
-        FEATURES.register("desert_dry", () -> new TaigaFeatures.DesertDry(NoneFeatureConfiguration.CODEC));
-        FEATURES.register("cold_disk", () -> new TaigaFeatures.ColdDisk(net.minecraft.world.level.levelgen.feature.configurations.DiskConfiguration.CODEC));
+        FEATURES.register("desert_dry", () -> new NegevFeatures.DesertDry(NoneFeatureConfiguration.CODEC));
     }
 
     // Same settings as the vanilla fox, sized down to this smaller model.

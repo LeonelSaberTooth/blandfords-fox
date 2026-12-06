@@ -37,8 +37,7 @@ public class BlandfordsFoxModel extends DefaultedEntityGeoModel<BlandfordsFox> {
 
         if (!fox.isSleeping() && !fox.isPouncing() && !fox.isFaceplanted()) {
             EntityModelData data = state.getData(DataTickets.ENTITY_MODEL_DATA);
-            head.setRotX(head.getRotX() + data.headPitch() * Mth.DEG_TO_RAD);
-            head.setRotY(head.getRotY() + data.netHeadYaw() * Mth.DEG_TO_RAD);
+            HeadLook.apply(head, data);
         }
         head.setRotZ(head.getRotZ() + fox.getHeadRollAngle(state.getPartialTick()));
     }

@@ -34,8 +34,12 @@ public final class ClientSelfTest {
 
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private static final boolean ON = System.getProperty("blandfordsfox.clienttest") != null;
-    /** Landscapes to photograph: a biome, or "dunes" (an open dune field in the desert). */
-    private static final List<String> SCENES = List.of("dunes", "dunes2", "taiga", "snowy_taiga", "ice_spikes", "snowy_plains", "savanna");
+    /**
+     * What to photograph: a biome, "dunes" (an open dune field in the desert), or the animals on a
+     * platform looking at the camera from above, the side and behind (checks heads and limbs).
+     */
+    private static final List<String> SCENES = List.of("dunes", "dunes2", "savanna", "animals_above", "animals_side", "animals_behind");
+    private static final List<net.minecraft.world.entity.Mob> animals = new ArrayList<>();
 
     private static int tick = -1, scene = 0, sceneStart, readyTick = -1;
     private static volatile boolean ready;
@@ -48,11 +52,6 @@ public final class ClientSelfTest {
         if (!ON) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
-        if (net.neoforged.fml.ModList.get().isLoaded(net.blandfordsfox.compat.FeTiger.MOD_ID)) {
-            // with Far East installed, the client test photographs its tiger with the new animations instead
-            net.blandfordsfox.client.fareast.FeTigerClientTest.tick(mc);
-            return;
-        }
         tick++;
         var server = mc.getSingleplayerServer();
         if (tick == 1) {
@@ -78,8 +77,15 @@ public final class ClientSelfTest {
         if (ready && readyTick < 0) readyTick = tick;
         if (readyTick < 0) return;
         int t = tick - readyTick;
-        if (t == 240) shot(mc, SCENES.get(scene));
-        if (t == 250) {
+        String name = SCENES.get(scene);
+        boolean animalScene = name.startsWith("animals");
+        if (animalScene) server.execute(() -> {
+            // everyone keeps looking at the camera
+            ServerPlayer p = server.getPlayerList().getPlayers().get(0);
+            for (var a : animals) a.getLookControl().setLookAt(p.getX(), p.getEyeY(), p.getZ());
+        });
+        if (t == 240 || animalScene && (t == 225 || t == 255 || t == 270)) shot(mc, animalScene ? name + "_" + t : name);
+        if (t == 280) {
             scene++;
             sceneStart = tick;
             if (scene < SCENES.size()) build(server, SCENES.get(scene));
@@ -97,6 +103,34 @@ public final class ClientSelfTest {
             ServerLevel level = server.overworld();
             ServerPlayer p = server.getPlayerList().getPlayers().get(0);
             BlockPos c = null;
+            if (what.startsWith("animals")) {
+                int ax = 0, ay = 230, az = -3000;
+                if (animals.isEmpty()) {
+                    for (int cx = (ax >> 4) - 3; cx <= (ax >> 4) + 3; cx++)
+                        for (int cz = (az >> 4) - 3; cz <= (az >> 4) + 3; cz++) level.getChunk(cx, cz);
+                    for (int x = ax - 12; x <= ax + 12; x++)
+                        for (int z = az - 12; z <= az + 12; z++) level.setBlock(new BlockPos(x, ay - 1, z), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+                    var types = List.<net.minecraft.world.entity.EntityType<? extends net.minecraft.world.entity.Mob>>of(
+                            BlandfordsFoxMod.BLANDFORDS_FOX.get(), BlandfordsFoxMod.CARACAL.get(), BlandfordsFoxMod.HYENA.get(),
+                            BlandfordsFoxMod.LYNX.get(), BlandfordsFoxMod.PARTRIDGE.get());
+                    for (int i = 0; i < types.size(); i++) {
+                        var m = types.get(i).create(level);
+                        m.moveTo(ax - 4 + i * 2 + 0.5, ay, az + 0.5, 0, 0);
+                        m.goalSelector.removeAllGoals(g -> true);
+                        level.addFreshEntity(m);
+                        animals.add(m);
+                    }
+                }
+                double cx = ax + 0.5, cz = az + 0.5;
+                switch (what) {
+                    case "animals_above" -> p.teleportTo(level, cx, ay + 5.5, cz - 0.5, 0, 85);
+                    case "animals_side" -> p.teleportTo(level, cx, ay + 1.6, cz + 7, 180, 8);
+                    default -> p.teleportTo(level, cx, ay + 2.2, cz - 6, 0, 15);
+                }
+                LOG.info("[clienttest] scene {}", what);
+                ready = true;
+                return;
+            }
             if (what.startsWith("dunes")) {
                 var columns = net.blandfordsfox.world.NegevFeatures.columnsFor(level);
                 var desert = level.findClosestBiome3d(h -> h.is(Biomes.DESERT), p.blockPosition().atY(64), 12000, 32, 64);

@@ -76,11 +76,8 @@ public class BlandfordsFox extends Fox implements GeoEntity {
 
     /** Movement in blocks per second for an adult, and animation playback speed, per gait. */
     static final double WALK_SPEED = 0.419;
-    static final float WALK_PLAYBACK = 1.10F;
     static final double RUN_SPEED = 3.010;
-    static final float RUN_PLAYBACK = 1.15F;
     static final double STALK_SPEED = 0.208;
-    static final float STALK_PLAYBACK = 1.0F;
 
     /** Vanilla AI asks for a speed multiplier; at or above this the fox runs instead of walks. */
     private static final double RUN_FROM_MULTIPLIER = 1.15;
@@ -135,7 +132,6 @@ public class BlandfordsFox extends Fox implements GeoEntity {
     }
 
     private PlayState pickAnimation(AnimationState<BlandfordsFox> state) {
-        state.setControllerSpeed(1.0F);
         if (isSleeping()) return state.setAndContinue(SLEEP);
         if ((isPouncing() && !onGround()) || isFaceplanted()) return state.setAndContinue(POUNCE);
         if (isSitting()) return state.setAndContinue(SIT);
@@ -144,10 +140,7 @@ public class BlandfordsFox extends Fox implements GeoEntity {
         double v = groundSpeed / size;   // in adult terms
 
         if (isCrouching()) {
-            if (v > STALK_SPEED * 0.4) {
-                state.setControllerSpeed(STALK_PLAYBACK);
-                return state.setAndContinue(STALK);
-            }
+            if (v > STALK_SPEED * 0.4) return state.setAndContinue(STALK);
             return state.setAndContinue(CROUCH);
         }
         if (v < WALK_SPEED * 0.3) {
@@ -156,7 +149,8 @@ public class BlandfordsFox extends Fox implements GeoEntity {
         }
         // switch gaits with a little overlap so it doesn't flicker between them
         showingRun = showingRun ? v > 1.0 : v > 1.4;
-        state.setControllerSpeed(showingRun ? RUN_PLAYBACK : WALK_PLAYBACK);
+        // (GeckoLib plays them at one speed: changing it mid-loop made limbs jump, so the walk and run
+        // files are timed to play at 1x; see tools/retime_animations.py)
         return state.setAndContinue(showingRun ? RUN : WALK);
     }
 

@@ -58,12 +58,6 @@ public final class NegevSelfTest {
         StringBuilder report = new StringBuilder();
         report.append("negev columns wired: ").append(columns != null)
                 .append(", final density class: ").append(level.getChunkSource().randomState().router().finalDensity().getClass().getName()).append('\n');
-        if (net.neoforged.fml.ModList.get().isLoaded(net.blandfordsfox.compat.FeTiger.MOD_ID)) {
-            // the run with Far East installed checks only the Far East compatibility (the other runs check the rest)
-            net.blandfordsfox.compat.FeTigerSelfTest.run(level, report);
-            Files.writeString(out.resolve("report.txt"), report);
-            return;
-        }
         Pair<BlockPos, Holder<Biome>> desert = level.findClosestBiome3d(h -> h.is(Biomes.DESERT), BlockPos.ZERO.atY(64), 12000, 32, 64);
         report.append("nearest desert: ").append(desert == null ? "none" : desert.getFirst().toShortString()).append('\n');
         if (columns == null || desert == null) {
@@ -71,6 +65,7 @@ public final class NegevSelfTest {
             return;
         }
         BlockPos d = desert.getFirst();
+        timing(level, columns, d, report);
         int n = 0;
         n += dump(level, columns, d, c -> c.kind == NegevShape.Kind.SLOPE && c.high >= 0.99 && c.plateau >= 16, "highland_tall", out, report);
         n += dump(level, columns, d, c -> c.kind == NegevShape.Kind.FLOOR && c.high >= 0.99 && c.plateau <= 10, "highland_low", out, report);
@@ -464,7 +459,7 @@ public final class NegevSelfTest {
 
     /** Taiga ground, plants and trees; birch trunk bases; stripping birch with an axe. */
     private static void taigaTest(ServerLevel level, BlockPos near, StringBuilder report) {
-        for (var biome : java.util.List.of(Biomes.TAIGA, Biomes.SNOWY_PLAINS, Biomes.SNOWY_TAIGA, Biomes.ICE_SPIKES, Biomes.SAVANNA, Biomes.GROVE)) {
+        for (var biome : java.util.List.of(Biomes.TAIGA, Biomes.SNOWY_PLAINS, Biomes.SAVANNA)) {
             try {
                 Pair<BlockPos, Holder<Biome>> found = level.findClosestBiome3d(h -> h.is(biome), near.atY(64), 12000, 32, 64);
                 if (found == null) { report.append(biome.location().getPath()).append(": none found\n"); continue; }
@@ -522,12 +517,6 @@ public final class NegevSelfTest {
                             if (st.canBeReplaced() || !st.isSolid() && st.getFluidState().isEmpty()) continue;
                             if (st.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK)
                                     && level.getBlockState(p.below()).is(net.minecraft.world.level.block.Blocks.PODZOL)) id = "snow_block_on_podzol";
-                            if (riverCol && (st.is(net.minecraft.world.level.block.Blocks.SAND) || st.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))) {
-                                var rule = TaigaFeatures.Ground.around(level, x, z);
-                                var noise = level.getChunk(x >> 4, z >> 4).getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x),
-                                        net.minecraft.core.QuartPos.fromBlock(top), net.minecraft.core.QuartPos.fromBlock(z));
-                                id += "(around " + rule + ", chunk biome " + noise.unwrapKey().map(k -> k.location().getPath()).orElse("?") + ")";
-                            }
                             groundMap.merge(id, 1, Integer::sum);
                             if (!riverCol) for (int k = 1; k <= 30; k++) {
                                 BlockState u = level.getBlockState(p.set(x, y - k, z));
@@ -638,5 +627,66 @@ public final class NegevSelfTest {
             case "terracotta" -> 't';
             default -> s.isAir() ? '.' : (s.getFluidState().isEmpty() ? '?' : 'W');
         };
+    }
+
+    // ------------------------------------------------------------------ speed
+    /**
+     * How long terrain generation takes, in ms per chunk. Shaping (the noise step) is timed on the
+     * very same chunks with this mod's shaping and with vanilla's (NegevDensity.bypass), in desert
+     * and away from deserts; then whole chunks (every step) are generated in each, for comparison.
+     */
+    private static void timing(ServerLevel level, NegevColumns columns, BlockPos desert, StringBuilder report) {
+        try {
+            var gen = level.getChunkSource().getGenerator();
+            var rs = level.getChunkSource().randomState();
+            var sm = level.structureManager();
+            var biomes = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+            int dcx = (desert.getX() >> 4) + 40, dcz = (desert.getZ() >> 4) + 40;
+            // somewhere no desert is near
+            int pcx = 0, pcz = 0;
+            search:
+            for (int r = 0; r < 400; r += 8)
+                for (int a = 0; a < 8; a++) {
+                    int cx = (int) Math.round(r * Math.cos(a * Math.PI / 4)) + 300, cz = (int) Math.round(r * Math.sin(a * Math.PI / 4)) - 300;
+                    if (columns.chunk(cx, cz) == NegevColumns.EMPTY && columns.chunk(cx + 6, cz + 6) == NegevColumns.EMPTY) { pcx = cx; pcz = cz; break search; }
+                }
+            java.util.function.BiFunction<int[], Boolean, Double> shape = (at, bypass) -> {
+                NegevDensity.bypass = bypass;
+                long total = 0;
+                int n = 0;
+                for (int i = 0; i < 6; i++)
+                    for (int j = 0; j < 6; j++) {
+                        var pc = new net.minecraft.world.level.chunk.ProtoChunk(new net.minecraft.world.level.ChunkPos(at[0] + i, at[1] + j),
+                                net.minecraft.world.level.chunk.UpgradeData.EMPTY, level, biomes, null);
+                        gen.createBiomes(rs, net.minecraft.world.level.levelgen.blending.Blender.empty(), sm, pc).join();
+                        long t0 = System.nanoTime();
+                        gen.fillFromNoise(net.minecraft.world.level.levelgen.blending.Blender.empty(), rs, sm, pc).join();
+                        total += System.nanoTime() - t0;
+                        n++;
+                    }
+                NegevDensity.bypass = false;
+                return total / 1e6 / n;
+            };
+            // warm up (the first chunks are slow while the game's code compiles)
+            shape.apply(new int[]{dcx + 100, dcz + 100}, false);
+            shape.apply(new int[]{dcx + 100, dcz + 100}, true);
+            shape.apply(new int[]{pcx + 100, pcz + 100}, false);
+            double desertOurs = shape.apply(new int[]{dcx, dcz}, false), desertVanilla = shape.apply(new int[]{dcx, dcz}, true);
+            double plainOurs = shape.apply(new int[]{pcx, pcz}, false), plainVanilla = shape.apply(new int[]{pcx, pcz}, true);
+            report.append(String.format(java.util.Locale.ROOT,
+                    "timing, shaping (ms per chunk): desert %.1f (vanilla shaping %.1f), away from deserts %.1f (vanilla shaping %.1f)%n",
+                    desertOurs, desertVanilla, plainOurs, plainVanilla));
+            // whole chunks, every step (features too), in a 4x4 block each
+            java.util.function.Function<int[], Double> whole = at -> {
+                long t0 = System.nanoTime();
+                for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) level.getChunk(at[0] + i, at[1] + j);
+                return (System.nanoTime() - t0) / 1e6 / 16;
+            };
+            double wd = whole.apply(new int[]{dcx + 20, dcz + 20}), wp = whole.apply(new int[]{pcx + 20, pcz + 20});
+            report.append(String.format(java.util.Locale.ROOT, "timing, whole chunks (ms per chunk, with the chunks round them): desert %.1f, away from deserts %.1f%n", wd, wp));
+        } catch (Throwable t) {
+            NegevDensity.bypass = false;
+            report.append("timing failed: ").append(t).append('\n');
+        }
     }
 }

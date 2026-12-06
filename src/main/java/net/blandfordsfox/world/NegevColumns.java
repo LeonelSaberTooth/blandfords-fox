@@ -29,7 +29,6 @@ public final class NegevColumns {
 
     final DensityFunction temperature, vegetation, continents, erosion, ridges, depth;
     final NegevShape shape;
-    private final ConcurrentHashMap<Long, NegevShape.Column> cache = new ConcurrentHashMap<>();
 
     private NegevColumns(DensityFunction temperature, DensityFunction vegetation, DensityFunction continents, DensityFunction erosion,
                          DensityFunction ridges, DensityFunction depth,
@@ -141,14 +140,90 @@ public final class NegevColumns {
         return ridges.compute(new DensityFunction.SinglePointContext(x, 0, z));
     }
 
-    public NegevShape.Column get(int x, int z) {
-        long key = ((long) x << 32) ^ (z & 0xffffffffL);
-        NegevShape.Column col = cache.get(key);
-        if (col == null) {
-            if (cache.size() > 400_000) cache.clear();
-            col = shape.column(x, z, climate);
-            cache.put(key, col);
+    // -- columns, kept a chunk at a time
+
+    /** A column that vanilla shapes untouched (all a column away from any desert is). Never changed. */
+    public static final NegevShape.Column NONE = new NegevShape.Column();
+    /** Stands for a chunk with no desert anywhere near: every column is NONE. */
+    static final NegevShape.Column[] EMPTY = new NegevShape.Column[0];
+    private static final int MAX_CHUNKS = 1536;
+    private final ConcurrentHashMap<Long, NegevShape.Column[]> chunks = new ConcurrentHashMap<>();
+
+    /**
+     * The chunk's 256 columns (x + 16 z), filled in as they are asked for; or EMPTY when no desert
+     * or hot river lies within reach of the chunk, which is most of the world: then nothing has to
+     * be worked out at all.
+     */
+    NegevShape.Column[] chunk(int cx, int cz) {
+        long key = ((long) cx << 32) ^ (cz & 0xffffffffL);
+        NegevShape.Column[] cols = chunks.get(key);
+        if (cols == null) {
+            if (chunks.size() > MAX_CHUNKS) {
+                // forget about a quarter of them (whichever come first)
+                int drop = MAX_CHUNKS / 4;
+                for (var it = chunks.keySet().iterator(); it.hasNext() && drop-- > 0; ) {
+                    it.next();
+                    it.remove();
+                }
+            }
+            cols = nearDesert(cx, cz) ? new NegevShape.Column[256] : EMPTY;
+            NegevShape.Column[] had = chunks.putIfAbsent(key, cols);
+            if (had != null) cols = had;
         }
+        return cols;
+    }
+
+    /**
+     * Whether any desert or hot-river cell is close enough to the chunk to count in a column's
+     * desert, dry or river share (those look 24 blocks round each column; outside them every
+     * share is 0 and the column is NONE).
+     */
+    private boolean nearDesert(int cx, int cz) {
+        int x0 = cx << 4, z0 = cz << 4;
+        int c0 = Math.floorDiv(x0 - 24, CELL), c1 = Math.floorDiv(x0 + 15 + 24, CELL);
+        int d0 = Math.floorDiv(z0 - 24, CELL), d1 = Math.floorDiv(z0 + 15 + 24, CELL);
+        for (int i = c0; i <= c1; i++)
+            for (int j = d0; j <= d1; j++)
+                if (desertCell(i, j) != OTHER) return true;
+        return false;
+    }
+
+    /** The column at a block (x, z); worked out once, then kept with its chunk. */
+    public NegevShape.Column get(int x, int z) {
+        NegevShape.Column[] cols = chunk(x >> 4, z >> 4);
+        if (cols == EMPTY) return NONE;
+        int i = (x & 15) + ((z & 15) << 4);
+        NegevShape.Column col = cols[i];
+        if (col == null) cols[i] = col = shape.column(x, z, climate);   // two threads may both work it out: same answer
         return col;
     }
+
+    /**
+     * For the density functions, which ask for every block: the last chunk asked for on this
+     * thread is kept to hand, so a block costs one comparison rather than a map lookup.
+     * Returns null for a column vanilla shapes untouched.
+     */
+    NegevShape.Column fast(int x, int z) {
+        Last l = LAST.get();
+        int cx = x >> 4, cz = z >> 4;
+        if (l.owner != this || l.cx != cx || l.cz != cz || l.cols == null) {
+            l.owner = this;
+            l.cx = cx;
+            l.cz = cz;
+            l.cols = chunk(cx, cz);
+        }
+        if (l.cols == EMPTY) return null;
+        int i = (x & 15) + ((z & 15) << 4);
+        NegevShape.Column col = l.cols[i];
+        if (col == null) l.cols[i] = col = shape.column(x, z, climate);
+        return col.hot <= 0 && col.dry <= 0 ? null : col;
+    }
+
+    private static final class Last {
+        NegevColumns owner;
+        int cx, cz;
+        NegevShape.Column[] cols;
+    }
+
+    private static final ThreadLocal<Last> LAST = ThreadLocal.withInitial(Last::new);
 }

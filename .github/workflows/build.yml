@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   build:
+    # Middle East
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,8 +80,6 @@ jobs:
 
       - name: World generation test
         if: github.ref == 'refs/heads/main'
-        env:
-          FAREAST_KEY: ${{ secrets.FAREAST_KEY }}
         run: |
           run_test() {
             rm -rf run-selftest/world run-selftest/selftest run-selftest/mods
@@ -94,11 +93,6 @@ jobs:
             grep -iE "error|exception|failed" run-selftest/logs/latest.log | head -200 > run-selftest/selftest/problems.txt || true
             cp run-selftest/selftest/* "results/$2/"
           }
-          # with Far East first (a private mod: kept encrypted here, its key a repository secret)
-          if [ -n "$FAREAST_KEY" ] && openssl enc -d -aes-256-cbc -pbkdf2 -in ci/fareast.jar.enc -out /tmp/fareast.jar -pass env:FAREAST_KEY; then
-            run_test 'minecraft\:normal' fareast /tmp/fareast.jar
-            rm -rf run-selftest/mods /tmp/fareast.jar
-          fi
           run_test 'minecraft\:normal' .
           run_test 'minecraft\:large_biomes' large
           cd results && zip -qr ../selftest.zip .
@@ -113,9 +107,6 @@ jobs:
 
       - name: Client test (screenshots with the resource pack)
         if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[client]')
-        env:
-          FAREAST_KEY: ${{ secrets.FAREAST_KEY }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           sudo apt-get update -q >/dev/null && sudo apt-get install -yq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils >/dev/null
           D=run-clienttest; rm -rf $D; mkdir -p $D/mods $D/saves $D/resourcepacks clientshots
@@ -125,10 +116,6 @@ jobs:
             echo "$p: $url" | tee -a clientshots/mods.txt
             curl -sL -o $D/mods/$p.jar "$url"
           done
-          # [tiger] in the commit message: photograph Far East's tiger with the new animations instead
-          if [ -n "$FAREAST_KEY" ] && echo "$COMMIT_MSG" | grep -q '\[tiger\]'; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -in ci/fareast.jar.enc -out $D/mods/fareast.jar -pass env:FAREAST_KEY
-          fi
           cp -r resourcepack/MiddleEast $D/resourcepacks/MiddleEast
           printf 'resourcePacks:["vanilla","mod_resources","file/MiddleEast"]\nonboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\nrenderDistance:8\nsimulationDistance:5\nfov:0.0\nsoundCategory_master:0.0\njoinedFirstServer:true\nskipMultiplayerWarning:true\n' > $D/options.txt
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -145,3 +132,91 @@ jobs:
         run: |
           gh release delete clienttest --yes --cleanup-tag || true
           gh release create clienttest clienttest.zip --prerelease --title "Client test" --notes "Screenshots from a real client with the resource pack."
+
+  fareastplus:
+    # Far East Plus (in fareastplus/): needs Far East, a private mod kept encrypted in fareastplus/ci, its key a repository secret
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        shell: bash
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew -p fareastplus build --stacktrace 2>&1 | tee build.log
+
+      - name: Publish the build log if it failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete fareastplus-build-log --yes --cleanup-tag || true
+          gh release create fareastplus-build-log build.log --prerelease --title "Far East Plus: failed build log" --notes "Output of the last failed build."
+
+      - name: Publish as the "fareastplus-latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete fareastplus-latest --yes --cleanup-tag || true
+          gh release create fareastplus-latest fareastplus/build/libs/*.jar \
+            --title "Far East Plus (latest build)" \
+            --notes "Drop the .jar into your mods folder next to Far East. Needs NeoForge 1.21.1."
+
+      - name: Tiger test (in a world with Far East)
+        if: github.ref == 'refs/heads/main'
+        env:
+          FAREAST_KEY: ${{ secrets.FAREAST_KEY }}
+        run: |
+          [ -n "$FAREAST_KEY" ] || { echo "no FAREAST_KEY secret"; exit 0; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -in fareastplus/ci/fareast.jar.enc -out /tmp/fareast.jar -pass env:FAREAST_KEY
+          R=fareastplus/run-selftest; rm -rf $R; mkdir -p $R/mods results; cp /tmp/fareast.jar $R/mods/
+          echo "eula=true" > $R/eula.txt
+          printf "level-seed=20261030\nonline-mode=false\nlevel-name=world\nmax-tick-time=-1\n" > $R/server.properties
+          timeout 1500 ./gradlew -p fareastplus runSelftest --stacktrace > results/selftest.log 2>&1 || true
+          cp $R/selftest/* results/ 2>/dev/null || true
+          grep -iE "error|exception|failed" $R/logs/latest.log | head -200 > results/problems.txt || true
+          cd results && zip -qr ../fareastplus-selftest.zip .
+
+      - name: Publish the tiger test
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f fareastplus-selftest.zip ] || exit 0
+          gh release delete fareastplus-selftest --yes --cleanup-tag || true
+          gh release create fareastplus-selftest fareastplus-selftest.zip --prerelease --title "Far East Plus: tiger test" --notes "Report from a test world with Far East."
+
+      - name: Tiger client test (screenshots)
+        if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[tiger]')
+        env:
+          FAREAST_KEY: ${{ secrets.FAREAST_KEY }}
+        run: |
+          [ -n "$FAREAST_KEY" ] || exit 0
+          sudo apt-get update -q >/dev/null && sudo apt-get install -yq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils >/dev/null
+          D=fareastplus/run-clienttest; rm -rf $D; mkdir -p $D/mods $D/saves shots
+          cp -r fareastplus/run-selftest/world $D/saves/test
+          cp /tmp/fareast.jar $D/mods/
+          printf 'onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\nrenderDistance:8\nsimulationDistance:5\nsoundCategory_master:0.0\njoinedFirstServer:true\nskipMultiplayerWarning:true\n' > $D/options.txt
+          export LIBGL_ALWAYS_SOFTWARE=1
+          timeout 1800 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew -p fareastplus runClienttest --stacktrace > shots/clienttest.log 2>&1 || true
+          cp $D/screenshots/*.png shots/ 2>/dev/null || true
+          cp $D/logs/latest.log shots/ 2>/dev/null || true
+          cd shots && zip -qr ../fareastplus-clienttest.zip .
+
+      - name: Publish the tiger client test
+        if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[tiger]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f fareastplus-clienttest.zip ] || exit 0
+          gh release delete fareastplus-clienttest --yes --cleanup-tag || true
+          gh release create fareastplus-clienttest fareastplus-clienttest.zip --prerelease --title "Far East Plus: client test" --notes "Screenshots of the tiger's animations."

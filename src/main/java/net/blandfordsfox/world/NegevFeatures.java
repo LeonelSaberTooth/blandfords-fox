@@ -1,5 +1,6 @@
 package net.blandfordsfox.world;
 
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.blandfordsfox.BlandfordsFoxMod;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
@@ -322,6 +323,55 @@ public final class NegevFeatures {
                 if (here.isAir() || !here.getFluidState().isEmpty()) continue;
                 level.setBlock(p, Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ no water
+    /**
+     * Last step in the desert: any water still lying at the surface of a desert column (where the
+     * desert meets the sea) is filled with sand, so there is no water in the desert at all.
+     */
+    public static final class DesertDry extends Feature<NoneFeatureConfiguration> {
+        public DesertDry(com.mojang.serialization.Codec<NoneFeatureConfiguration> codec) {
+            super(codec);
+        }
+
+        private static boolean wet(BlockState st) {
+            return !st.getFluidState().isEmpty() || st.is(Blocks.ICE);
+        }
+
+        @Override
+        public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
+            WorldGenLevel level = ctx.level();
+            int x0 = ctx.origin().getX() & ~15, z0 = ctx.origin().getZ() & ~15;
+            ChunkAccess chunk = level.getChunk(x0 >> 4, z0 >> 4);
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            boolean any = false;
+            for (int dx = 0; dx < 16; dx++)
+                for (int dz = 0; dz < 16; dz++) {
+                    int x = x0 + dx, z = z0 + dz;
+                    int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
+                    // nearly every column is dry: only look further where the top is wet
+                    if (!wet(chunk.getBlockState(pos.set(x, top, z)))) continue;
+                    // the biome as the player sees it (the game blurs biome borders a little), at the water and above it
+                    if (!level.getBiome(pos.set(x, top + 1, z)).is(Biomes.DESERT) && !level.getBiome(pos.set(x, top, z)).is(Biomes.DESERT)
+                            && !chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(top), QuartPos.fromBlock(z)).is(Biomes.DESERT)) continue;
+                    for (int y = top; y > top - 40; y--) {
+                        pos.set(x, y, z);
+                        BlockState st = level.getBlockState(pos);
+                        if (st.hasProperty(BlockStateProperties.WATERLOGGED) && st.getValue(BlockStateProperties.WATERLOGGED)) {
+                            level.setBlock(pos, st.setValue(BlockStateProperties.WATERLOGGED, false), 2);
+                            any = true;
+                            continue;
+                        }
+                        if (st.is(Blocks.WATER) || st.is(Blocks.ICE) || st.is(Blocks.SEAGRASS) || st.is(Blocks.TALL_SEAGRASS)
+                                || st.is(Blocks.KELP) || st.is(Blocks.KELP_PLANT)) {
+                            level.setBlock(pos, Blocks.SAND.defaultBlockState(), 2);
+                            any = true;
+                        } else break;
+                    }
+                }
+            return any;
         }
     }
 }

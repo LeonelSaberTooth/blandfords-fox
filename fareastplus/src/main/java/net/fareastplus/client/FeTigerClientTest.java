@@ -42,7 +42,7 @@ public final class FeTigerClientTest {
             new Scene("roar", FeTiger.ROAR, 3.0, 1.6, 4.0, 10, 30, 60),
             new Scene("groom", FeTiger.GROOM, 4.0, 1.4, 2.5, 20, 40, 75, 150),
             // close on the head, for the tongue
-            new Scene("groom_close", FeTiger.GROOM, 0.9, 0.6, 2.4, 33, 38, 44, 50, 63, 70, 76),
+            new Scene("groom_close", FeTiger.GROOM, 1.5, 0.95, 3.0, 33, 38, 44, 50, 63, 70, 76),
             new Scene("walk", -1, 0.0, 1.6, -6.0, 40, 47, 54),
             new Scene("run", -2, 0.0, 1.6, -7.0, 30, 33, 36, 39));
 
@@ -140,7 +140,7 @@ public final class FeTigerClientTest {
         double x = t.getX() + s.camX(), y = t.getY() + s.camY(), z = t.getZ() + s.camZ();
         // aim at the body, or at the head of the lying tiger for the close-up (it faces south, +z)
         boolean head = s.name().equals("groom_close");
-        double dx = t.getX() - x, dy = t.getY() + (head ? 0.45 : 0.8) - y, dz = t.getZ() + (head ? 1.3 : 0) - z;
+        double dx = t.getX() + (head ? 0.1 : 0) - x, dy = t.getY() + (head ? 0.3 : 0.8) - y, dz = t.getZ() + (head ? 1.5 : 0) - z;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         p.teleportTo(server.overworld(), x, y, z, yaw, pitch);

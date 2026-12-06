@@ -35,10 +35,13 @@ public final class ClientSelfTest {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private static final boolean ON = System.getProperty("blandfordsfox.clienttest") != null;
     /**
-     * What to photograph: a biome, "dunes" (an open dune field in the desert), or the animals on a
-     * platform looking at the camera from above, the side and behind (checks heads and limbs).
+     * What to photograph: a biome, "dunes" (an open dune field in the desert), or one animal close
+     * up on a platform, made to look far behind, straight up and steeply down (checks the head).
      */
-    private static final List<String> SCENES = List.of("dunes", "dunes2", "savanna", "animals_above", "animals_side", "animals_behind");
+    private static final List<String> SCENES = List.of("dunes", "dunes2", "savanna",
+            "animal_fox", "animal_caracal", "animal_hyena", "animal_lynx", "animal_partridge");
+    /** The head turns asked for at each picture: yaw from the body, then pitch (degrees). */
+    private static final float[][] LOOKS = {{170, 0}, {0, -88}, {-130, 75}, {60, -20}};
     private static final List<net.minecraft.world.entity.Mob> animals = new ArrayList<>();
 
     private static int tick = -1, scene = 0, sceneStart, readyTick = -1;
@@ -78,13 +81,18 @@ public final class ClientSelfTest {
         if (readyTick < 0) return;
         int t = tick - readyTick;
         String name = SCENES.get(scene);
-        boolean animalScene = name.startsWith("animals");
-        if (animalScene) server.execute(() -> {
-            // everyone keeps looking at the camera
-            ServerPlayer p = server.getPlayerList().getPlayers().get(0);
-            for (var a : animals) a.getLookControl().setLookAt(p.getX(), p.getEyeY(), p.getZ());
-        });
-        if (t == 240 || animalScene && (t == 225 || t == 255 || t == 270)) shot(mc, animalScene ? name + "_" + t : name);
+        boolean animalScene = name.startsWith("animal_");
+        if (animalScene && t >= 200) {
+            // ask for an extreme head turn a little before each picture (one every 15 ticks from 225)
+            float[] look = LOOKS[Math.min(LOOKS.length - 1, Math.max(0, (t - 210) / 15))];
+            server.execute(() -> {
+                for (var a : animals) {
+                    a.setYHeadRot(a.yBodyRot + look[0]);
+                    a.setXRot(look[1]);
+                }
+            });
+        }
+        if (t == 240 && !animalScene || animalScene && (t == 225 || t == 240 || t == 255 || t == 270)) shot(mc, animalScene ? name + "_" + t : name);
         if (t == 280) {
             scene++;
             sceneStart = tick;
@@ -103,30 +111,30 @@ public final class ClientSelfTest {
             ServerLevel level = server.overworld();
             ServerPlayer p = server.getPlayerList().getPlayers().get(0);
             BlockPos c = null;
-            if (what.startsWith("animals")) {
+            if (what.startsWith("animal_")) {
                 int ax = 0, ay = 230, az = -3000;
-                if (animals.isEmpty()) {
-                    for (int cx = (ax >> 4) - 3; cx <= (ax >> 4) + 3; cx++)
-                        for (int cz = (az >> 4) - 3; cz <= (az >> 4) + 3; cz++) level.getChunk(cx, cz);
-                    for (int x = ax - 12; x <= ax + 12; x++)
-                        for (int z = az - 12; z <= az + 12; z++) level.setBlock(new BlockPos(x, ay - 1, z), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
-                    var types = List.<net.minecraft.world.entity.EntityType<? extends net.minecraft.world.entity.Mob>>of(
-                            BlandfordsFoxMod.BLANDFORDS_FOX.get(), BlandfordsFoxMod.CARACAL.get(), BlandfordsFoxMod.HYENA.get(),
-                            BlandfordsFoxMod.LYNX.get(), BlandfordsFoxMod.PARTRIDGE.get());
-                    for (int i = 0; i < types.size(); i++) {
-                        var m = types.get(i).create(level);
-                        m.moveTo(ax - 4 + i * 2 + 0.5, ay, az + 0.5, 0, 0);
-                        m.goalSelector.removeAllGoals(g -> true);
-                        level.addFreshEntity(m);
-                        animals.add(m);
-                    }
-                }
-                double cx = ax + 0.5, cz = az + 0.5;
-                switch (what) {
-                    case "animals_above" -> p.teleportTo(level, cx, ay + 5.5, cz - 0.5, 0, 85);
-                    case "animals_side" -> p.teleportTo(level, cx, ay + 1.6, cz + 7, 180, 8);
-                    default -> p.teleportTo(level, cx, ay + 2.2, cz - 6, 0, 15);
-                }
+                for (var a : animals) a.discard();
+                animals.clear();
+                for (int cx = (ax >> 4) - 3; cx <= (ax >> 4) + 3; cx++)
+                    for (int cz = (az >> 4) - 3; cz <= (az >> 4) + 3; cz++) level.getChunk(cx, cz);
+                for (int x = ax - 12; x <= ax + 12; x++)
+                    for (int z = az - 12; z <= az + 12; z++) level.setBlock(new BlockPos(x, ay - 1, z), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+                net.minecraft.world.entity.EntityType<? extends net.minecraft.world.entity.Mob> type = switch (what) {
+                    case "animal_fox" -> BlandfordsFoxMod.BLANDFORDS_FOX.get();
+                    case "animal_caracal" -> BlandfordsFoxMod.CARACAL.get();
+                    case "animal_hyena" -> BlandfordsFoxMod.HYENA.get();
+                    case "animal_lynx" -> BlandfordsFoxMod.LYNX.get();
+                    default -> BlandfordsFoxMod.PARTRIDGE.get();
+                };
+                var m = type.create(level);
+                m.moveTo(ax + 0.5, ay, az + 0.5, 0, 0);
+                m.setYHeadRot(0);
+                m.yBodyRot = 0;
+                m.setNoAi(true);   // stands still; the test turns its head
+                level.addFreshEntity(m);
+                animals.add(m);
+                // from its left side, close
+                p.teleportTo(level, ax + 3.5, ay + 1.1, az + 0.5, 90, 10);
                 LOG.info("[clienttest] scene {}", what);
                 ready = true;
                 return;

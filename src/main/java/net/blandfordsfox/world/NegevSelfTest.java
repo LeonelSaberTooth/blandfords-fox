@@ -630,6 +630,12 @@ public final class NegevSelfTest {
     }
 
     // ------------------------------------------------------------------ speed
+    /** Waits for a world-generation step, running the server's queued tasks meanwhile (a step may need them). */
+    private static <T> T await(ServerLevel level, java.util.concurrent.CompletableFuture<T> f) {
+        level.getServer().managedBlock(f::isDone);
+        return f.join();
+    }
+
     /**
      * How long terrain generation takes, in ms per chunk. Shaping (the noise step) is timed on the
      * very same chunks with this mod's shaping and with vanilla's (NegevDensity.bypass), in desert
@@ -658,21 +664,23 @@ public final class NegevSelfTest {
                     for (int j = 0; j < 6; j++) {
                         var pc = new net.minecraft.world.level.chunk.ProtoChunk(new net.minecraft.world.level.ChunkPos(at[0] + i, at[1] + j),
                                 net.minecraft.world.level.chunk.UpgradeData.EMPTY, level, biomes, null);
-                        gen.createBiomes(rs, net.minecraft.world.level.levelgen.blending.Blender.empty(), sm, pc).join();
+                        await(level, gen.createBiomes(rs, net.minecraft.world.level.levelgen.blending.Blender.empty(), sm, pc));
                         long t0 = System.nanoTime();
-                        gen.fillFromNoise(net.minecraft.world.level.levelgen.blending.Blender.empty(), rs, sm, pc).join();
+                        await(level, gen.fillFromNoise(net.minecraft.world.level.levelgen.blending.Blender.empty(), rs, sm, pc));
                         total += System.nanoTime() - t0;
                         n++;
                     }
                 NegevDensity.bypass = false;
                 return total / 1e6 / n;
             };
+            LOG.info("timing: desert chunk {} {}, plain chunk {} {}", dcx, dcz, pcx, pcz);
             // warm up (the first chunks are slow while the game's code compiles)
             shape.apply(new int[]{dcx + 100, dcz + 100}, false);
             shape.apply(new int[]{dcx + 100, dcz + 100}, true);
             shape.apply(new int[]{pcx + 100, pcz + 100}, false);
             double desertOurs = shape.apply(new int[]{dcx, dcz}, false), desertVanilla = shape.apply(new int[]{dcx, dcz}, true);
             double plainOurs = shape.apply(new int[]{pcx, pcz}, false), plainVanilla = shape.apply(new int[]{pcx, pcz}, true);
+            LOG.info("timing: shaping done");
             report.append(String.format(java.util.Locale.ROOT,
                     "timing, shaping (ms per chunk): desert %.1f (vanilla shaping %.1f), away from deserts %.1f (vanilla shaping %.1f)%n",
                     desertOurs, desertVanilla, plainOurs, plainVanilla));

@@ -46,12 +46,7 @@ def model(M):
         deform = [(size[i] - tex[i]) / 2 + infl for i in range(3)]
         # Java space relative to the pivot: x mirrored, y flipped
         box = [piv[0] - t[0] + deform[0], piv[1] - t[1] + deform[1], f[2] - piv[2] + deform[2]]
-        if size[1] == 0:
-            # a flat horizontal plane (the tongue): in game both its sides would be drawn in the same
-            # place and flicker, the darker underside often winning. Give it a tenth of a pixel of
-            # thickness, raised, so the top is always the side seen from above.
-            deform[1] += 0.05
-            box[1] -= 0.05
+
         return {'tex': [u, v], 'mirror': mirror, 'from': [round(x, 4) for x in box], 'size': tex,
                 'deform': [round(x, 4) for x in deform]}
 

@@ -46,6 +46,7 @@ public final class FeTigerSelfTest {
             for (int kind = 0; kind < 3; kind++) tree(level, kind, report);
             groom(level, report);
             lengths(level, report);
+            elkFight(level, report);
         } catch (Throwable t) {
             report.append("  failed: ").append(t).append('\n');
             for (StackTraceElement e : t.getStackTrace()) report.append("    at ").append(e).append('\n');
@@ -185,5 +186,46 @@ public final class FeTigerSelfTest {
         }
         report.append(r).append('\n');
         t.discard();
+    }
+
+    /** The elk fight key: two bulls apart on the platform, started as the key starts it, then watched. */
+    private static void elkFight(ServerLevel level, StringBuilder report) {
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.fromNamespaceAndPath(FeTiger.FAR_EAST, "elk"));
+        com.chickendesigner.fareast.entity.Elk[] elk = new com.chickendesigner.fareast.entity.Elk[2];
+        for (int i = 0; i < 2; i++) {
+            elk[i] = (com.chickendesigner.fareast.entity.Elk) type.create(level);
+            elk[i].moveTo(X0 + 20.5 + i * 7, Y, Z0 + 30.5 + i * 2, i * 120, 0);
+            elk[i].setAntlers(true);
+            level.addFreshEntity(elk[i]);
+        }
+        // a cow nearer the player than either bull: cows don't fight, so it must be left out
+        var cow = (com.chickendesigner.fareast.entity.Elk) type.create(level);
+        cow.moveTo(X0 + 24.5, Y, Z0 + 26.5, 0, 0);
+        level.addFreshEntity(cow);
+        for (var e : elk) tick(e, 5);
+        var started = ElkFights.start(level, new Vec3(X0 + 24.5, Y, Z0 + 24.5));
+        StringBuilder r = new StringBuilder("  elk fight key: ");
+        if (started == null) {
+            report.append(r).append("no fight started\n");
+        } else {
+            java.util.Set<Integer> actions = new java.util.TreeSet<>();
+            int maxPhase = 0, clashes = 0, ticks = 0, reached = -1;
+            var bout = elk[0].bout;
+            for (; ticks < 1600 && bout != null && !bout.over; ticks++) {
+                for (var e : elk) tick(e, 1);
+                actions.add(elk[0].getAction());
+                actions.add(elk[1].getAction());
+                if (bout.phase() > 0 && reached < 0) reached = ticks;
+                maxPhase = Math.max(maxPhase, bout.phase());
+                clashes = Math.max(clashes, bout.clashes());
+            }
+            r.append(String.format(Locale.ROOT, "started between the two bulls %s; they met after %d ticks; furthest phase %d, clashes %d, actions %s; "
+                            + "over after %d ticks (%s), loser %s",
+                    started[0] != cow && started[1] != cow ? "(not the cow)" : "(the cow!)", reached, maxPhase, clashes, actions, ticks,
+                    bout == null ? "no bout" : bout.over ? "finished" : "still going", bout == null || bout.loser == null ? "none" : bout.loser == elk[0] ? "first" : "second"));
+            report.append(r).append('\n');
+        }
+        for (var e : elk) e.discard();
+        cow.discard();
     }
 }

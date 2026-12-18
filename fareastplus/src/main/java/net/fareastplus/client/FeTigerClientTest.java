@@ -44,10 +44,13 @@ public final class FeTigerClientTest {
             // close on the head, for the tongue
             new Scene("groom_close", FeTiger.GROOM, 1.5, 0.95, 3.0, 33, 38, 44, 50, 63, 70, 76),
             new Scene("walk", -1, 0.0, 1.6, -6.0, 40, 47, 54),
-            new Scene("run", -2, 0.0, 1.6, -7.0, 30, 33, 36, 39));
+            new Scene("run", -2, 0.0, 1.6, -7.0, 30, 33, 36, 39),
+            // two bull elk, a fight started as the key starts it
+            new Scene("elk_fight", -3, 0.0, 2.6, -10.0, 20, 60, 100, 140, 200, 260, 330));
 
     private static int tick = -1, scene = -1, sceneTick;
     private static volatile PathfinderMob tiger;
+    private static final java.util.List<net.minecraft.world.entity.Mob> extras = new java.util.ArrayList<>();
     private static volatile boolean ready;
 
     public static void tick(Minecraft mc) {
@@ -111,6 +114,22 @@ public final class FeTigerClientTest {
         server.execute(() -> {
             ServerLevel level = server.overworld();
             if (tiger != null) tiger.discard();
+            for (var e : extras) e.discard();
+            extras.clear();
+            if (s.action() == -3) {
+                var elkType = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.fromNamespaceAndPath(FeTiger.FAR_EAST, "elk"));
+                for (int i = 0; i < 2; i++) {
+                    var e = (com.chickendesigner.fareast.entity.Elk) elkType.create(level);
+                    e.moveTo(X0 + 21.5 + i * 7, Y, Z0 + 24.5, i == 0 ? -90 : 90, 0);
+                    e.setAntlers(true);
+                    level.addFreshEntity(e);
+                    extras.add(e);
+                }
+                tiger = (PathfinderMob) extras.get(0);
+                camera(server, s);
+                ready = true;
+                return;
+            }
             boolean tree = s.action() >= FeTiger.MARK && s.action() <= FeTiger.SPRAY;
             for (int i = 0; i < 5; i++)
                 level.setBlock(TRUNK.above(i), tree ? Blocks.BIRCH_LOG.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
@@ -137,10 +156,11 @@ public final class FeTigerClientTest {
     private static void camera(MinecraftServer server, Scene s) {
         PathfinderMob t = tiger;
         ServerPlayer p = server.getPlayerList().getPlayers().get(0);
-        double x = t.getX() + s.camX(), y = t.getY() + s.camY(), z = t.getZ() + s.camZ();
+        double ox = s.action() == -3 ? 3.5 : 0;   // the elk fight: between the two
+        double x = t.getX() + ox + s.camX(), y = t.getY() + s.camY(), z = t.getZ() + s.camZ();
         // aim at the body, or at the head of the lying tiger for the close-up (it faces south, +z)
         boolean head = s.name().equals("groom_close");
-        double dx = t.getX() + (head ? 0.1 : 0) - x, dy = t.getY() + (head ? 0.3 : 0.8) - y, dz = t.getZ() + (head ? 1.5 : 0) - z;
+        double dx = t.getX() + ox + (head ? 0.1 : 0) - x, dy = t.getY() + (head ? 0.3 : 0.8) - y, dz = t.getZ() + (head ? 1.5 : 0) - z;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
         p.teleportTo(server.overworld(), x, y, z, yaw, pitch);
@@ -148,12 +168,13 @@ public final class FeTigerClientTest {
 
     private static void start(MinecraftServer server, Scene s) {
         server.execute(() -> {
+            if (s.action() == -3) net.fareastplus.ElkFights.start(server.overworld(), new Vec3(X0 + 25, Y, Z0 + 14));
             if (s.action() > 0) ((FeTigerAccess) tiger).fareastplus$startAction(s.action(), FeTiger.ticks(s.action()) > 0 ? FeTiger.ticks(s.action()) : 40);
         });
     }
 
     private static void follow(MinecraftServer server, Scene s) {
-        if (s.action() >= 0) return;
+        if (s.action() >= 0 || s.action() == -3) return;
         server.execute(() -> {
             PathfinderMob t = tiger;
             t.getMoveControl().setWantedPosition(X0 + 200, Y, Z0 + 24.5, s.action() == -1 ? 0.7 : FeTiger.RUN_SPEED);

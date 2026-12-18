@@ -3,6 +3,12 @@
   "minVersion": "0.8",
   "package": "net.fareastplus.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["FarEastTigerMixin", "FarEastTigerRunMixin"],
-  "injectors": {"defaultRequire": 1}
+  "mixins": [
+    "FarEastTigerMixin",
+    "FarEastTigerRunMixin",
+    "ElkBoutAccess"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

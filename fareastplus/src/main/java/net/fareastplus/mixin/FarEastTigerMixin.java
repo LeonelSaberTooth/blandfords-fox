@@ -25,6 +25,12 @@ public abstract class FarEastTigerMixin implements FeTigerAccess {
     private int activityTicks;
 
     @Shadow(remap = false)
+    private int fedTicks;
+
+    @Shadow(remap = false)
+    private int huntCooldown;
+
+    @Shadow(remap = false)
     public abstract int getAction();
 
     @Shadow(remap = false)
@@ -88,5 +94,25 @@ public abstract class FarEastTigerMixin implements FeTigerAccess {
     @Override
     public int fareastplus$activityTicks() {
         return this.activityTicks;
+    }
+
+    @Override
+    public int fareastplus$fedTicks() {
+        return this.fedTicks;
+    }
+
+    @Override
+    public void fareastplus$setFedTicks(int ticks) {
+        this.fedTicks = ticks;
+    }
+
+    @Override
+    public int fareastplus$huntCooldown() {
+        return this.huntCooldown;
+    }
+
+    @Override
+    public void fareastplus$setHuntCooldown(int ticks) {
+        this.huntCooldown = ticks;
     }
 }

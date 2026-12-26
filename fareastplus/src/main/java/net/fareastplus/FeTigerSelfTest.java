@@ -10,6 +10,8 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -47,6 +49,7 @@ public final class FeTigerSelfTest {
             groom(level, report);
             lengths(level, report);
             elkFight(level, report);
+            hunger(level, report);
         } catch (Throwable t) {
             report.append("  failed: ").append(t).append('\n');
             for (StackTraceElement e : t.getStackTrace()) report.append("    at ").append(e).append('\n');
@@ -227,5 +230,46 @@ public final class FeTigerSelfTest {
         }
         for (var e : elk) e.discard();
         cow.discard();
+    }
+
+    /** /fareastplus tiger hunger: check, set, and a tiger set hungry goes after a goat. */
+    private static void hunger(ServerLevel level, StringBuilder report) throws Exception {
+        var server = level.getServer();
+        PathfinderMob t = tiger(level, X0 + 60.5, Z0 + 20.5, 0);
+        List<String> out = new ArrayList<>();
+        net.minecraft.commands.CommandSource sink = new net.minecraft.commands.CommandSource() {
+            public void sendSystemMessage(net.minecraft.network.chat.Component c) { out.add(c.getString()); }
+            public boolean acceptsSuccess() { return true; }
+            public boolean acceptsFailure() { return true; }
+            public boolean shouldInformAdmins() { return false; }
+        };
+        var source = server.createCommandSourceStack().withSource(sink).withLevel(level)
+                .withPosition(new Vec3(X0 + 64.5, Y, Z0 + 20.5)).withPermission(4);
+        var commands = server.getCommands().getDispatcher();
+        StringBuilder r = new StringBuilder("  hunger command:\n");
+        String[] steps = {"fareastplus tiger hunger", "fareastplus tiger hunger set fed", "fareastplus tiger hunger @e[type=fareast:tiger,distance=..10] set 30000",
+                "fareastplus tiger hunger set full", "fareastplus tiger hunger set hungry", "fareastplus tiger hunger"};
+        int[] fed = new int[steps.length];
+        for (int i = 0; i < steps.length; i++) {
+            out.clear();
+            commands.execute(steps[i], source);
+            fed[i] = fe(t).fareastplus$fedTicks();
+            r.append("    /").append(steps[i]).append(" -> ").append(String.join(" | ", out)).append("  [fed ").append(fed[i]).append("]\n");
+        }
+        // a goat nearby: the hungry tiger should go for it
+        EntityType<?> goatType = EntityType.GOAT;
+        Mob goat = (Mob) goatType.create(level);
+        goat.moveTo(X0 + 70.5, Y, Z0 + 20.5, 0, 0);
+        goat.setNoAi(true);
+        level.addFreshEntity(goat);
+        int chased = -1;
+        for (int i = 0; i < 600 && chased < 0; i++) {
+            tick(t, 1);
+            if (t.getTarget() == goat) chased = i;
+        }
+        r.append("    hungry tiger targets a goat after ").append(chased).append(" ticks; fed count after: ").append(fe(t).fareastplus$fedTicks()).append('\n');
+        report.append(r);
+        goat.discard();
+        t.discard();
     }
 }

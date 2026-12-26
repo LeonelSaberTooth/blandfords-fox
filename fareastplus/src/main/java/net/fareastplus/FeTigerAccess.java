@@ -18,4 +18,14 @@ public interface FeTigerAccess {
     int fareastplus$getMood();
 
     int fareastplus$activityTicks();
+
+    /** Ticks until the tiger is hungry again (Far East's "Fed"); 0 means hungry. */
+    int fareastplus$fedTicks();
+
+    void fareastplus$setFedTicks(int ticks);
+
+    /** Ticks before a tiger that gave up a hunt will hunt again. */
+    int fareastplus$huntCooldown();
+
+    void fareastplus$setHuntCooldown(int ticks);
 }
